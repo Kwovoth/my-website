@@ -1,25 +1,23 @@
 {
-  "id": "road-to-mastery",
   "title": "Road to Mastery",
   "author": "Valerios",
-  "series": "Road to Mastery (Book 1)",
-  "status": "Reading",
-  "overall": "B",
   "subgenre": "LitRPG Apocalypse",
+  "status": "Reading",
+  "date": "2026-12-26",
+  "overall": "B",
+  "blurb": "Road to Mastery earns its strength through grounded storytelling, a compelling lead, and strong atmosphere. Its standout believability (S), paired with strong magic immersion, original content, lore reveals, and protagonist factor (A), makes the world feel cohesive as it opens up. The hook, system, political intrigue, deep lore, and replayability all hold up steadily (B), though side character complexity and humor stay more functional than memorable (C). A solid overall read (B).",
   "stats": {
     "hook": "B",
-    "magicImmersion": "A",
+    "magic": "A",
     "originality": "A",
-    "partyDepth": "C",
-    "factionIntrigue": "B",
+    "party": "C",
+    "intrigue": "B",
     "loreDepth": "B",
     "loreDelivery": "A",
-    "internalLogic": "S",
+    "logic": "S",
     "humor": "C",
-    "systemCrunch": "B",
-    "replayability": "B",
-    "protagonist": "A"
-  },
-  "notes": "Hook: B | System: B. Overall average across 12/12 stats: B (5.33).",
-  "critique": "Road to Mastery earns its strength through grounded storytelling, a compelling lead, and strong atmosphere. Its standout believability (S), paired with strong magic immersion, original content, lore reveals, and protagonist factor (A), makes the world feel cohesive as it opens up. The hook, system, political intrigue, deep lore, and replayability all hold up steadily (B), though side character complexity and humor stay more functional than memorable (C). A solid overall read (B)."
+    "crunch": "B",
+    "replay": "B",
+    "mc": "A"
+  }
 }
