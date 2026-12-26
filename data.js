@@ -129,8 +129,7 @@ const SITE_DATA = {
     currentGoal: "Road to 1000",
     progressPercent: 72, // Adjust as your rating climbs!
     profiles: [
-      { label: "Lichess Profile", url: "https://lichess.org" },
-      { label: "Chess.com Profile", url: "https://www.chess.com" }
+      { label: "Chess.com Profile", url: "https://www.chess.com/member/Kwovoth" }
     ],
     localPlay: [
       {
