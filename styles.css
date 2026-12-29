@@ -356,7 +356,26 @@ h3 {
   box-shadow: 0 0 12px rgba(0, 240, 255, 0.5);
 }
 
-/* Master Key 3-Part Blocks */
+/* Chess Live Ratings Grid */
+.chess-ratings-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.chess-rating-pill {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 6px 10px;
+  font-size: 0.84rem;
+}
+
+/* Master Key 3-Part Blocks & Markdown Essays */
 .thesis-banner {
   border-left: 4px solid var(--cyan);
   background: linear-gradient(90deg, rgba(0, 240, 255, 0.08), var(--surface));
@@ -387,6 +406,43 @@ h3 {
   letter-spacing: 0.1em;
   color: var(--cyan);
   margin-bottom: 6px;
+}
+
+.markdown-body {
+  margin-top: 14px;
+  color: var(--text);
+}
+
+.markdown-body h3 {
+  font-family: var(--font-mono);
+  font-size: 0.85rem;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--cyan);
+  margin: 20px 0 8px;
+}
+
+.markdown-body p {
+  margin-bottom: 12px;
+}
+
+.markdown-body ul,
+.markdown-body ol {
+  margin: 0 0 14px 20px;
+}
+
+.markdown-body li {
+  margin-bottom: 6px;
+}
+
+.markdown-body blockquote {
+  border-left: 3px solid var(--cyan);
+  background: var(--surface-alt);
+  padding: 10px 16px;
+  margin: 12px 0;
+  border-radius: 0 8px 8px 0;
+  color: var(--muted);
+  font-style: italic;
 }
 
 /* GameLit F -> SSS Tier Badges */
