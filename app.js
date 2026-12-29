@@ -3,10 +3,13 @@ const navLinks = document.querySelectorAll(".nav-link");
 const navToggle = document.getElementById("navToggle");
 const mainNav = document.getElementById("mainNav");
 
+const REPO_OWNER = "Kwovoth";
+const REPO_NAME = "my-website";
+const CHESS_USERNAME = "kwovoth";
+
 let active3dFilter = "all";
 let activeBookFilter = "all";
-let dynamic3dCards = null;   // Loaded asynchronously from GitHub studio3d/ folder
-let dynamicBooks = null;     // Loaded asynchronously from GitHub gamelit/ folder
+let liveChessStats = null;
 
 // Mobile nav toggle
 navToggle.addEventListener("click", () => {
@@ -15,113 +18,152 @@ navToggle.addEventListener("click", () => {
 });
 
 function tierBadge(grade) {
-  const clean = String(grade || "C").trim().toUpperCase();
-  return `<span class="tier-badge tier-${clean}">${clean}</span>`;
+  const cleanGrade = String(grade || "C").trim().toUpperCase();
+  return `<span class="tier-badge tier-${cleanGrade}">${cleanGrade}</span>`;
 }
 
-// Friendly stat lookup: accepts short keys OR full labels (case-insensitive)
-function resolveStatGrade(bookStats, statObj) {
-  if (!bookStats) return "C";
-  if (bookStats[statObj.key]) return bookStats[statObj.key];
-  if (bookStats[statObj.label]) return bookStats[statObj.label];
+// ---------------- AUTO-LOADERS (GITHUB & CHESS.COM) ----------------
+async function fetchJsonFolder(folderName) {
+  const apiUrl = `https://api.github.com/repos/${REPO_OWNER}/${REPO_NAME}/contents/${folderName}`;
+  const res = await fetch(apiUrl);
+  if (!res.ok) return null;
 
-  const lowerKey = statObj.key.toLowerCase();
-  const lowerLabel = statObj.label.toLowerCase();
-  for (const [k, v] of Object.entries(bookStats)) {
-    const lk = k.trim().toLowerCase();
-    if (lk === lowerKey || lk === lowerLabel) return v;
-  }
-  return "C";
+  const files = await res.json();
+  const jsonFiles = files.filter(f => f.type === "file" && f.name.endsWith(".json"));
+  if (jsonFiles.length === 0) return null;
+
+  const items = await Promise.all(
+    jsonFiles.map(async file => {
+      const fileRes = await fetch(file.download_url);
+      return fileRes.json();
+    })
+  );
+  return items;
 }
 
-// ---------------- DYNAMIC 3D STUDIO LOADER ----------------
-async function load3dStudioCards() {
-  if (dynamic3dCards !== null) return dynamic3dCards;
-
+async function loadStudio3d() {
   try {
-    const res = await fetch(
-      "https://api.github.com/repos/Kwovoth/my-website/contents/studio3d"
-    );
-    if (!res.ok) throw new Error("Could not list studio3d folder");
+    const items = await fetchJsonFolder("studio3d");
+    if (items && items.length > 0) {
+      SITE_DATA.studio3d = items;
+      refreshIfOn(["home", "3d"]);
+    }
+  } catch (err) {
+    console.warn("studio3d auto-load skipped:", err);
+  }
+}
+
+async function loadGameLit() {
+  try {
+    const items = await fetchJsonFolder("gamelit");
+    if (items && items.length > 0) {
+      SITE_DATA.gamelitBooks = items;
+      refreshIfOn(["home", "gamelit"]);
+    }
+  } catch (err) {
+    console.warn("gamelit auto-load skipped:", err);
+  }
+}
+
+function parseMarkdownWithFrontmatter(rawText) {
+  const match = rawText.match(/^---\s*\r?\n([\s\S]*?)\r?\n---\s*\r?\n?([\s\S]*)$/);
+  const meta = {};
+  let body = rawText;
+
+  if (match) {
+    body = match[2].trim();
+    match[1].split(/\r?\n/).forEach(line => {
+      const idx = line.indexOf(":");
+      if (idx === -1) return;
+      const key = line.slice(0, idx).trim().toLowerCase();
+      const value = line.slice(idx + 1).trim().replace(/^["']|["']$/g, "");
+      if (key) meta[key] = value;
+    });
+  }
+
+  return {
+    week: Number(meta.week) || 0,
+    title: meta.title || "Untitled Entry",
+    date: meta.date || "",
+    thesis: meta.thesis || "",
+    html: typeof marked !== "undefined" ? marked.parse(body) : `<p>${body}</p>`
+  };
+}
+
+async function loadMasterKeyEntries() {
+  try {
+    const apiUrl = `https://api.github.com/repos/${REPO_OWNER}/${REPO_NAME}/contents/master-key`;
+    const res = await fetch(apiUrl);
+    if (!res.ok) return;
+
     const files = await res.json();
-    const jsonFiles = Array.isArray(files)
-      ? files.filter(f => f.name.endsWith(".json"))
-      : [];
+    const mdFiles = files.filter(f => f.type === "file" && f.name.endsWith(".md"));
+    if (mdFiles.length === 0) return;
 
-    if (jsonFiles.length === 0) throw new Error("No JSON cards found");
-
-    const cards = await Promise.all(
-      jsonFiles.map(async f => {
-        const cardRes = await fetch(f.download_url);
-        return cardRes.json();
+    const loadedEntries = await Promise.all(
+      mdFiles.map(async file => {
+        const fileRes = await fetch(file.download_url);
+        const rawText = await fileRes.text();
+        return parseMarkdownWithFrontmatter(rawText);
       })
     );
 
-    // Sort newest first by date
-    cards.sort((a, b) => (b.date || "").localeCompare(a.date || ""));
-    dynamic3dCards = cards;
-  } catch (err) {
-    console.warn("Falling back to local studio3d.js / data.js:", err);
-    if (typeof STUDIO_3D_DATA !== "undefined" && STUDIO_3D_DATA.length > 0) {
-      dynamic3dCards = STUDIO_3D_DATA;
-    } else if (typeof SITE_DATA !== "undefined" && Array.isArray(SITE_DATA.studio3d)) {
-      dynamic3dCards = SITE_DATA.studio3d;
-    } else {
-      dynamic3dCards = [];
-    }
-  }
+    loadedEntries.sort((a, b) => b.week - a.week);
 
-  return dynamic3dCards;
+    SITE_DATA.masterKey.entries = loadedEntries;
+    SITE_DATA.masterKey.currentWeek = Math.max(...loadedEntries.map(e => e.week), 0);
+
+    const latestWithThesis = loadedEntries.find(e => e.thesis);
+    if (latestWithThesis) {
+      SITE_DATA.masterKey.runningThesis = latestWithThesis.thesis;
+    }
+
+    refreshIfOn(["home", "master-key"]);
+  } catch (err) {
+    console.warn("Master Key folder auto-load skipped:", err);
+  }
 }
 
-// ---------------- DYNAMIC GAMELIT LOADER ----------------
-async function loadGameLitBooks() {
-  if (dynamicBooks !== null) return dynamicBooks;
-
+async function loadChessRatings() {
   try {
-    const res = await fetch(
-      "https://api.github.com/repos/Kwovoth/my-website/contents/gamelit"
-    );
-    if (!res.ok) throw new Error("Could not list gamelit folder");
-    const files = await res.json();
-    const jsonFiles = Array.isArray(files)
-      ? files.filter(f => f.name.endsWith(".json"))
-      : [];
+    const res = await fetch(`https://api.chess.com/pub/player/${CHESS_USERNAME}/stats`);
+    if (!res.ok) return;
+    const data = await res.json();
 
-    if (jsonFiles.length === 0) throw new Error("No JSON book logs found");
+    const controls = [
+      { label: "Rapid", rating: data.chess_rapid?.last?.rating },
+      { label: "Blitz", rating: data.chess_blitz?.last?.rating },
+      { label: "Bullet", rating: data.chess_bullet?.last?.rating },
+      { label: "Daily", rating: data.chess_daily?.last?.rating }
+    ].filter(c => typeof c.rating === "number");
 
-    const books = await Promise.all(
-      jsonFiles.map(async f => {
-        const bookRes = await fetch(f.download_url);
-        return bookRes.json();
-      })
-    );
-
-    // Sort newest first by date
-    books.sort((a, b) => (b.date || "").localeCompare(a.date || ""));
-    dynamicBooks = books;
-  } catch (err) {
-    console.warn("Falling back to local data.js gamelitBooks:", err);
-    if (typeof SITE_DATA !== "undefined" && Array.isArray(SITE_DATA.gamelitBooks)) {
-      dynamicBooks = SITE_DATA.gamelitBooks;
-    } else {
-      dynamicBooks = [];
+    if (controls.length > 0) {
+      const rapid = data.chess_rapid?.last?.rating;
+      const bestCurrent = rapid || Math.max(...controls.map(c => c.rating));
+      liveChessStats = {
+        controls,
+        currentRating: bestCurrent,
+        progressPercent: Math.min(100, Math.round((bestCurrent / 1000) * 100))
+      };
+      refreshIfOn(["home", "chess"]);
     }
+  } catch (err) {
+    console.warn("Chess.com API fetch skipped:", err);
   }
+}
 
-  return dynamicBooks;
+function refreshIfOn(routes) {
+  const currentHash = (window.location.hash || "#home").replace("#", "");
+  if (routes.includes(currentHash)) {
+    renderRoute();
+  }
 }
 
 // ---------------- VIEW: HOME (CHARACTER SHEET) ----------------
 function renderHome() {
-  const { profile, masterKey } = SITE_DATA;
-  const books = dynamicBooks || SITE_DATA.gamelitBooks || [];
-  const latestBook = books[0] || { title: "GameLit Log", overall: "SSS" };
-  const cards3d = dynamic3dCards || (typeof STUDIO_3D_DATA !== "undefined" ? STUDIO_3D_DATA : SITE_DATA.studio3d || []);
-  const latest3d = cards3d[0] || {
-    title: "3D Studio",
-    description: "Multi-color prints, custom models, and Blender animations."
-  };
+  const { profile, masterKey, gamelitBooks, studio3d } = SITE_DATA;
+  const latestBook = gamelitBooks[0] || { title: "Coming Soon", overall: "S" };
+  const latest3d = studio3d[0] || { title: "3D Workshop", description: "Prints and Blender animations." };
 
   return `
     <section class="hero-card">
@@ -177,7 +219,7 @@ function renderHome() {
 
       <article class="card">
         <p class="eyebrow">04 // CHESS</p>
-        <h3>${SITE_DATA.chess.currentGoal} & SF Park Play</h3>
+        <h3>${SITE_DATA.chess.currentGoal}${liveChessStats ? ` (${liveChessStats.currentRating})` : ""}</h3>
         <p class="muted" style="margin-bottom:16px;">Chess960, historic games, and Tuesday noon games at UN Plaza (Chess in the Park & SK8 SF).</p>
         <a href="#chess" class="btn">Enter Chess Corner →</a>
       </article>
@@ -187,10 +229,11 @@ function renderHome() {
 
 // ---------------- VIEW: 3D STUDIO ----------------
 function render3d() {
-  const allCards = dynamic3dCards || [];
-  const items = allCards.filter(item =>
-    active3dFilter === "all" ? true : item.type === active3dFilter
-  );
+  const items = SITE_DATA.studio3d.filter(item => {
+    if (active3dFilter === "all") return true;
+    const itemType = (item.type || "").toLowerCase();
+    return itemType.includes(active3dFilter);
+  });
 
   return `
     <div class="section-header">
@@ -206,24 +249,17 @@ function render3d() {
     </div>
 
     <div class="grid-3">
-      ${items.length > 0 ? items.map(item => `
+      ${items.map(item => `
         <article class="card">
           <div class="media-thumb">
-            ${item.vimeoId
-              ? `<iframe src="https://player.vimeo.com/video/${item.vimeoId}?autopause=0&player_id=0&app_id=58479" title="${item.title}" style="width:100%;height:100%;border:0;" allow="autoplay; fullscreen; picture-in-picture; clipboard-write; encrypted-media; web-share" referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe>`
-              : item.youtubeId
-                ? `<iframe src="https://www.youtube.com/embed/${item.youtubeId}" title="${item.title}" style="width:100%;height:100%;border:0;" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowfullscreen></iframe>`
-                : item.image
-                  ? `<img src="${item.image}" alt="${item.title}" />`
-                  : `[ ${(item.type || "3D").toUpperCase()} PREVIEW ]`
-            }
+            ${item.image ? `<img src="${item.image}" alt="${item.title}" />` : `[ ${(item.type || "3D").toUpperCase()} PREVIEW ]`}
           </div>
-          <p class="eyebrow">${item.software || ""}</p>
+          <p class="eyebrow">${item.software || item.tools || "3D Workshop"}</p>
           <h3>${item.title}</h3>
-          <p class="muted" style="font-size:0.92rem;margin-bottom:16px;">${item.description}</p>
+          <p class="muted" style="font-size:0.92rem;margin-bottom:16px;">${item.description || ""}</p>
           ${item.linkUrl ? `<a href="${item.linkUrl}" class="btn btn-ghost" target="_blank" rel="noopener">${item.linkLabel || "View Project"} ↗</a>` : ""}
         </article>
-      `).join("") : `<p class="muted">No 3D Studio cards found yet. Drop a .json card into your <code>studio3d/</code> folder on GitHub to get started!</p>`}
+      `).join("")}
     </div>
   `;
 }
@@ -231,7 +267,7 @@ function render3d() {
 // ---------------- VIEW: MASTER KEY 24-WEEK STUDY ----------------
 function renderMasterKey() {
   const mk = SITE_DATA.masterKey;
-  const pct = Math.round((mk.currentWeek / mk.totalWeeks) * 100);
+  const pct = Math.min(100, Math.round((mk.currentWeek / mk.totalWeeks) * 100));
 
   return `
     <div class="section-header">
@@ -261,20 +297,24 @@ function renderMasterKey() {
           <span class="mono muted" style="font-size:0.8rem;">${entry.date}</span>
         </div>
         <h2 style="margin-top:6px;">${entry.title}</h2>
-        <div class="essay-parts">
-          <div class="essay-part">
-            <div class="essay-part-label">1. Haanel's Claim</div>
-            <p>${entry.claim}</p>
+        ${entry.html ? `
+          <div class="markdown-body">${entry.html}</div>
+        ` : `
+          <div class="essay-parts">
+            <div class="essay-part">
+              <div class="essay-part-label">1. Haanel's Claim</div>
+              <p>${entry.claim}</p>
+            </div>
+            <div class="essay-part">
+              <div class="essay-part-label">2. The Scripture Test</div>
+              <p>${entry.scripture}</p>
+            </div>
+            <div class="essay-part">
+              <div class="essay-part-label">3. Verdict So Far</div>
+              <p>${entry.verdict}</p>
+            </div>
           </div>
-          <div class="essay-part">
-            <div class="essay-part-label">2. The Scripture Test</div>
-            <p>${entry.scripture}</p>
-          </div>
-          <div class="essay-part">
-            <div class="essay-part-label">3. Verdict So Far</div>
-            <p>${entry.verdict}</p>
-          </div>
-        </div>
+        `}
       </article>
     `).join("")}
   `;
@@ -282,8 +322,7 @@ function renderMasterKey() {
 
 // ---------------- VIEW: GAMELIT READING LOG ----------------
 function renderGameLit() {
-  const allBooks = dynamicBooks || SITE_DATA.gamelitBooks || [];
-  const books = allBooks.filter(b =>
+  const books = SITE_DATA.gamelitBooks.filter(b =>
     activeBookFilter === "all" ? true : (b.status || "").toLowerCase() === activeBookFilter
   );
 
@@ -301,11 +340,11 @@ function renderGameLit() {
     </div>
 
     <div style="display:grid;gap:20px;">
-      ${books.length > 0 ? books.map(book => `
+      ${books.map(book => `
         <article class="card">
           <div class="book-header">
             <div>
-              <p class="eyebrow" style="margin-bottom:4px;">${book.subgenre || ""} · ${book.status || ""}</p>
+              <p class="eyebrow" style="margin-bottom:4px;">${book.subgenre || "GameLit"} · ${book.status || "Logged"}</p>
               <h2 style="margin:0;">${book.title} <span class="muted" style="font-size:0.75em;font-weight:400;">by ${book.author}</span></h2>
             </div>
             <div style="text-align:right;">
@@ -313,18 +352,21 @@ function renderGameLit() {
               ${tierBadge(book.overall)}
             </div>
           </div>
-          <p class="muted">${book.blurb || ""}</p>
+          <p class="muted">${book.blurb || book.review || ""}</p>
 
           <div class="stats-grid">
-            ${SITE_DATA.gamelitStatsList.map(stat => `
-              <div class="stat-row">
-                <span>${stat.label}</span>
-                ${tierBadge(resolveStatGrade(book.stats, stat))}
-              </div>
-            `).join("")}
+            ${SITE_DATA.gamelitStatsList.map(stat => {
+              const grade = (book.stats && (book.stats[stat.key] || book.stats[stat.label])) || "C";
+              return `
+                <div class="stat-row">
+                  <span>${stat.label}</span>
+                  ${tierBadge(grade)}
+                </div>
+              `;
+            }).join("")}
           </div>
         </article>
-      `).join("") : `<p class="muted">No book logs found yet. Drop a .json review into your <code>gamelit/</code> folder on GitHub to get started!</p>`}
+      `).join("")}
     </div>
   `;
 }
@@ -332,6 +374,7 @@ function renderGameLit() {
 // ---------------- VIEW: CHESS ----------------
 function renderChess() {
   const ch = SITE_DATA.chess;
+  const pct = liveChessStats ? liveChessStats.progressPercent : ch.progressPercent;
 
   return `
     <div class="section-header">
@@ -342,14 +385,26 @@ function renderChess() {
 
     <div class="grid-2" style="margin-bottom:20px;">
       <article class="card">
-        <p class="eyebrow">ACTIVE QUEST</p>
-        <h2>${ch.currentGoal}</h2>
-        <div class="progress-track">
-          <div class="progress-fill" style="width:${ch.progressPercent}%;"></div>
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;">
+          <p class="eyebrow" style="margin:0;">ACTIVE QUEST</p>
+          ${liveChessStats ? `<span class="mono" style="font-size:0.82rem;color:var(--cyan);">${liveChessStats.currentRating} / 1000</span>` : ""}
         </div>
-        <p class="muted" style="font-size:0.9rem;margin-bottom:16px;">Always up for a casual game or a Chess960 match.</p>
-        <div style="display:flex;flex-wrap:wrap;gap:10px;">
-          ${ch.profiles.map(p => `<a href="${p.url}" class="btn btn-ghost" target="_blank" rel="noopener">${p.label} ↗</a>`).join("")}
+        <h2 style="margin-top:6px;">${ch.currentGoal}</h2>
+        <div class="progress-track">
+          <div class="progress-fill" style="width:${pct}%;"></div>
+        </div>
+        ${liveChessStats ? `
+          <div class="chess-ratings-grid">
+            ${liveChessStats.controls.map(c => `
+              <div class="chess-rating-pill">
+                <span class="muted">${c.label}</span>
+                <strong class="mono" style="color:var(--cyan);">${c.rating}</strong>
+              </div>
+            `).join("")}
+          </div>
+        ` : `<p class="muted" style="font-size:0.9rem;margin-bottom:16px;">Always up for a casual game or a Chess960 match.</p>`}
+        <div style="display:flex;flex-wrap:wrap;gap:10px;margin-top:14px;">
+          <a href="https://www.chess.com/member/${CHESS_USERNAME}" class="btn btn-ghost" target="_blank" rel="noopener">Challenge @${CHESS_USERNAME} on Chess.com ↗</a>
         </div>
       </article>
 
@@ -388,7 +443,7 @@ function renderChess() {
 }
 
 // ---------------- ROUTER ----------------
-async function renderRoute() {
+function renderRoute() {
   const hash = (window.location.hash || "#home").replace("#", "");
   const validRoutes = ["home", "3d", "master-key", "gamelit", "chess"];
   const route = validRoutes.includes(hash) ? hash : "home";
@@ -399,14 +454,6 @@ async function renderRoute() {
 
   mainNav.classList.remove("open");
   navToggle.setAttribute("aria-expanded", "false");
-
-  if (route === "home") {
-    await Promise.all([load3dStudioCards(), loadGameLitBooks()]);
-  } else if (route === "3d") {
-    await load3dStudioCards();
-  } else if (route === "gamelit") {
-    await loadGameLitBooks();
-  }
 
   if (route === "home") appEl.innerHTML = renderHome();
   if (route === "3d") appEl.innerHTML = render3d();
@@ -435,4 +482,10 @@ function bindInteractiveEvents() {
 }
 
 window.addEventListener("hashchange", renderRoute);
-window.addEventListener("DOMContentLoaded", renderRoute);
+window.addEventListener("DOMContentLoaded", () => {
+  renderRoute();
+  loadStudio3d();
+  loadGameLit();
+  loadMasterKeyEntries();
+  loadChessRatings();
+});
